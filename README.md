@@ -182,15 +182,6 @@ radius 2–3px · uppercase micro-labels with wide tracking.
 
 ---
 
-## Before you make the repo public
-
-- `CONFIG.EMAILS` contains **real email addresses** — swap them for
-  placeholders if the repo will be public
-- The Gemini key lives in Script Properties, **not** in the code — never commit it
-- The spreadsheet itself is not embedded (the script is container-bound to it)
-
----
-
 ## License
 
 Personal project — all rights reserved unless otherwise stated.
