@@ -4,7 +4,7 @@
   <base target="_top">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pursuit</title>
+  <title>Our Pursuit</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
@@ -390,7 +390,7 @@
       <path d="M5.6 22.4C7 18.8 9.8 16.2 13.1 14.9" stroke="#0A0A0A" stroke-width="1.7" stroke-linecap="round"/>
       <circle cx="5.6" cy="22.4" r="2.3" fill="#0A0A0A"/>
     </svg>
-    <h1>Pursuit</h1>
+    <h1>Our Pursuit</h1>
   </div>
   <div class="head-right">
     <div id="updated-line" class="micro">Syncing…</div>
@@ -507,12 +507,9 @@
         </div>
         <div class="field">
           <label class="micro">Type</label>
-          <input id="f-type" type="text" list="type-options" placeholder="Scholarship">
-          <datalist id="type-options">
-            <option>Scholarship</option><option>Fellowship</option><option>Grant</option>
-            <option>Conference</option><option>Internship</option><option>Competition</option>
-            <option>Job</option><option>Program</option><option>Workshop</option><option>Other</option>
-          </datalist>
+          <select id="f-type">
+            <option value="">Choose…</option>
+          </select>
         </div>
       </div>
 
@@ -527,7 +524,7 @@
           <span class="track"></span>
         </label>
         <div class="ci">
-          <div class="ct">Send “New Opportunity” email now</div>
+          <div class="ct">Enable Notifications for this eventw</div>
           <div class="cs">Same alert your sheet sends — with AI brief and calendar file</div>
         </div>
       </div>
@@ -603,7 +600,9 @@
       </div>
       <div class="field">
         <label class="micro">Type</label>
-        <input id="e-type" type="text">
+        <select id="e-type">
+          <option value="">—</option>
+        </select>
       </div>
     </div>
     <div class="field">
@@ -698,6 +697,57 @@
   }
   function suitOf(o) { return (o.suitability || '').toLowerCase(); }
   function suits(o, who) { var s = suitOf(o); return s === who || s === 'both'; }
+
+  /* ===================== SHEET DROPDOWNS (Type) ===================== */
+  var CHOICES = { type: null };
+  var TYPE_FALLBACK = ['Scholarship','Fellowship','Grant','Conference','Internship',
+                       'Competition','Job','Program','Workshop','Other'];
+
+  function setSelectValue(id, val) {
+    var sel = document.getElementById(id);
+    val = String(val == null ? '' : val);
+    var has = false;
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value === val) { has = true; break; }
+    }
+    if (!has && val) {
+      var opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = val;
+      sel.appendChild(opt);
+    }
+    sel.value = val;
+  }
+  function fillSelect(id, options, placeholder) {
+    var sel = document.getElementById(id);
+    var cur = sel.value;
+    sel.innerHTML = '';
+    var o0 = document.createElement('option');
+    o0.value = '';
+    o0.textContent = placeholder || '—';
+    sel.appendChild(o0);
+    (options || []).forEach(function (v) {
+      var o = document.createElement('option');
+      o.value = v;
+      o.textContent = v;
+      sel.appendChild(o);
+    });
+    if (cur) setSelectValue(id, cur);
+  }
+  function applyChoices() {
+    var typeList = (CHOICES.type && CHOICES.type.length) ? CHOICES.type : TYPE_FALLBACK;
+    fillSelect('f-type', typeList, 'Choose…');
+    fillSelect('e-type', typeList, '—');
+  }
+  function loadChoices() {
+    google.script.run
+      .withSuccessHandler(function (c) {
+        if (c && c.type && c.type.length) CHOICES.type = c.type;
+        applyChoices();
+      })
+      .withFailureHandler(function () { applyChoices(); }) // fall back to defaults
+      .webApp_getChoices();
+  }
 
   /* ===================== VISUAL HELPERS ===================== */
   function cdClass(o) {
@@ -952,7 +1002,7 @@
     document.getElementById('e-suitability').value =
       ['Id', 'Angel', 'Both'].indexOf(o.suitability) !== -1 ? o.suitability : 'Both';
     document.getElementById('e-location').value = o.location;
-    document.getElementById('e-type').value = o.type;
+    setSelectValue('e-type', o.type);
     document.getElementById('e-link').value = o.link;
     openModal('modal-edit');
   }
@@ -1199,7 +1249,8 @@
   });
 
   /* ===================== INIT ===================== */
+  loadChoices();
   refresh();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6514fa5fb4b285a',t:'MTc5NjQ1NTQ2NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6514fa5fb4b285a',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6519b353859fba1',t:'MTc5NjQ1ODU2MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6519b353859fba1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * PURSUIT — WEB APP BACKEND (v3 — schema-driven application records)
+ * OUR PURSUIT — WEB APP BACKEND (v3 — schema-driven application records)
  * ----------------------------------------------------------------------------
  * Add as a NEW script file ("WebApp") in the SAME Apps Script project as your
  * existing Code.gs. The UI lives in an HTML file named exactly: Index
@@ -187,6 +187,29 @@ function webApp_getData() {
     stats: stats,
     updated: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd MMM yyyy, HH:mm'),
   };
+}
+
+/* ---------------------------------------------------------------------------
+ * DROPDOWN CHOICES — reads the Type column's data validation from the sheet
+ * so the app's Type select always mirrors the spreadsheet exactly (if you
+ * change the dropdown options in the sheet, the app picks them up on reload).
+ * Returns { type: [...] } — type is null when no validation is found.
+ * ------------------------------------------------------------------------- */
+
+function webApp_getChoices() {
+  const sheet = wh_getSheet_(CONFIG.SHEETS.ELIGIBLE);
+  const col = COL.TYPE + 1;
+  const scanTo = Math.min(Math.max(sheet.getLastRow(), 1), 100);
+
+  let choices = null;
+  for (let r = 1; r <= scanTo && !choices; r++) {
+    const dv = sheet.getRange(r, col).getDataValidation();
+    if (dv) {
+      const c = dv.getChoices();
+      if (c && c.length) choices = c;
+    }
+  }
+  return { type: choices };
 }
 
 /* ---------------------------------------------------------------------------
