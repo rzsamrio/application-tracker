@@ -152,22 +152,6 @@ instant Notify email · daily deadline check (8 AM) · weekly digest (Mondays 8 
 
 ---
 
-## Updating an existing install
-
-1. Re-paste the changed file(s) → **Save**
-2. **Deploy → Manage deployments → ✎ → Version: *New version* → Deploy**
-   (the URL never changes; saving code alone does **not** update the live app)
-3. Hard-refresh. Confirm the **version badge** next to the wordmark — no badge
-   means you're still on the old build
-
-**Test first:** *Deploy → Test deployments* gives a `/dev` URL that always runs
-your latest saved code without touching the live link.
-
-> **Note:** time-based triggers and the sheet menu run the *saved* code
-> immediately — only web-app executions need the New version step.
-
----
-
 ## Project structure (mental model)
 
 - **Client** — `Index.html` single file: tabs, modals, schema-driven record
