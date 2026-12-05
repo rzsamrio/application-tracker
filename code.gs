@@ -50,10 +50,7 @@ const CONFIG = {
   }
   
   /**
-   * One-click trigger setup (only replaces triggers managed by this script):
-   * - Installable onEdit trigger for Notify? checkbox
-   * - Daily trigger at 8:00 AM in CONFIG.TIMEZONE for 7d/3d/1d reminders
-   * - Weekly trigger every Monday at 8:00 AM in CONFIG.TIMEZONE for compiled digest
+   * One-click trigger setup (only replaces triggers managed by this script).
    */
   function setupTriggers() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -110,7 +107,6 @@ const CONFIG = {
     const endCol = startCol + e.range.getNumColumns() - 1;
     const notifyCol = COL.NOTIFY + 1; // 1-based Col H = 8
   
-    // Exit if edit does not overlap Column H or only touches header row
     if (notifyCol < startCol || notifyCol > endCol || startRow + numRows - 1 < 2) return;
   
     const lock = LockService.getScriptLock();
@@ -135,6 +131,7 @@ const CONFIG = {
         if (!isChecked(editedValues[i][colOffset])) continue;
   
         try {
+          Logger.log(`handleEdit processing row ${rowNum} (${i + 1}/${numRows})`);
           processAddedRow(sheet, rowNum);
         } catch (rowErr) {
           Logger.log(`handleEdit error on row ${rowNum}: ${rowErr.stack || rowErr}`);
@@ -165,14 +162,13 @@ const CONFIG = {
       return;
     }
   
-    // Prevent duplicate initial emails
     if (hasToken(remindersSent, 'Added')) return;
   
     const recipients = getRecipients(suitability);
     if (recipients.length === 0) {
       SpreadsheetApp.getActiveSpreadsheet().toast(
-        `Row ${rowNum}: Set Suitability (Id, Angel, or Both) to send notifications.`,
-        'No Recipients',
+        `Row ${rowNum}: Check Suitability (Id, Angel, or Both) and ensure CONFIG.EMAILS are valid.`,
+        'No Valid Recipients',
         5
       );
       return;
@@ -216,7 +212,7 @@ const CONFIG = {
     sheet.getRange(rowNum, COL.REMINDERS + 1).setValue(updatedLog);
   
     SpreadsheetApp.getActiveSpreadsheet().toast(
-      `Notification sent for "${name}" and AI summary saved.`,
+      `Notification sent for "${name}".`,
       'Sent!',
       5
     );
@@ -229,8 +225,10 @@ const CONFIG = {
    */
   function runDailyDeadlineCheck() {
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(30000)) {
-      Logger.log('runDailyDeadlineCheck skipped: another run is in progress.');
+    try {
+      lock.waitLock(60000);
+    } catch (err) {
+      Logger.log('runDailyDeadlineCheck skipped: lock never freed within 60s: ' + err);
       return;
     }
   
@@ -276,10 +274,15 @@ const CONFIG = {
             return;
           }
   
-          const deadlineStr = Utilities.formatDate(deadlineRaw, CONFIG.TIMEZONE, 'EEE, dd MMM yyyy');
-          const summaryObj = aiMap[eventId] || {};
+          // Self-heal: backfill AI summary if a previous transient error skipped saving it
+          let summaryObj = aiMap[eventId];
+          if (!summaryObj) {
+            summaryObj = getOrCreateAISummary({ eventId, name, location, type, deadlineRaw, link });
+            aiMap[eventId] = summaryObj;
+          }
           const fullSummary = summaryObj.fullSummary || 'No AI summary saved for this event.';
   
+          const deadlineStr = Utilities.formatDate(deadlineRaw, CONFIG.TIMEZONE, 'EEE, dd MMM yyyy');
           const urgencyColor = daysLeft === 1 ? '#dc2626' : daysLeft === 3 ? '#ea580c' : '#0284c7';
           const dayLabel = daysLeft === 1 ? '1 DAY LEFT' : `${daysLeft} DAYS LEFT`;
   
@@ -329,8 +332,10 @@ const CONFIG = {
    */
   function runWeeklyDigest() {
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(30000)) {
-      Logger.log('runWeeklyDigest skipped: another run is in progress.');
+    try {
+      lock.waitLock(60000);
+    } catch (err) {
+      Logger.log('runWeeklyDigest skipped: lock never freed within 60s: ' + err);
       return;
     }
   
@@ -368,7 +373,13 @@ const CONFIG = {
           const daysLeft = getDaysRemaining(deadlineRaw);
           if (daysLeft < 0) return;
   
-          const summaryObj = aiMap[eventId] || {};
+          // Self-heal: backfill AI summary if missing from Table2
+          let summaryObj = aiMap[eventId];
+          if (!summaryObj) {
+            summaryObj = getOrCreateAISummary({ eventId, name, location, type, deadlineRaw, link });
+            aiMap[eventId] = summaryObj;
+          }
+  
           const shortTldr = summaryObj.shortTldr || `${type || 'Opportunity'} in ${location || 'N/A'}.`;
           const deadlineStr = Utilities.formatDate(deadlineRaw, CONFIG.TIMEZONE, 'dd MMM yyyy');
   
@@ -415,6 +426,7 @@ const CONFIG = {
   
     let fullSummary = `• Opportunity: ${name} (${type || 'N/A'})\n• Location: ${location || 'N/A'}\n• Note: Check the official link for full eligibility and requirements.`;
     let shortTldr = `${name} (${type || 'Opportunity'}) — check link for details.`;
+    let aiOk = false;
   
     if (apiKey) {
       try {
@@ -456,8 +468,11 @@ const CONFIG = {
           const json = JSON.parse(response.getContentText());
           const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
           const parsed = JSON.parse(rawText);
-          if (parsed.fullSummary) fullSummary = parsed.fullSummary;
-          if (parsed.shortTldr) shortTldr = parsed.shortTldr;
+          if (parsed.fullSummary && parsed.shortTldr) {
+            fullSummary = parsed.fullSummary;
+            shortTldr = parsed.shortTldr;
+            aiOk = true;
+          }
         } else {
           Logger.log(`Gemini API error (${response.getResponseCode()}): ${response.getContentText()}`);
         }
@@ -468,11 +483,15 @@ const CONFIG = {
       Logger.log('GEMINI_API_KEY not found in Script Properties. Using fallback summary.');
     }
   
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const aiSheet = ss.getSheetByName(CONFIG.SHEETS.AI);
-    if (aiSheet) {
-      const nextRow = getFirstEmptyRowInColA(aiSheet);
-      aiSheet.getRange(nextRow, 1, 1, 3).setValues([[eventId, fullSummary, shortTldr]]);
+    // Only persist if Gemini succeeded, or if no API key is configured (deliberately final fallback).
+    // Transient API errors are NOT cached so future runs can retry automatically.
+    if (aiOk || !apiKey) {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      const aiSheet = ss.getSheetByName(CONFIG.SHEETS.AI);
+      if (aiSheet) {
+        const nextRow = getFirstEmptyRowInColA(aiSheet);
+        aiSheet.getRange(nextRow, 1, 1, 3).setValues([[eventId, fullSummary, shortTldr]]);
+      }
     }
   
     return { fullSummary, shortTldr };
