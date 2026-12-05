@@ -47,8 +47,13 @@
     .brand { display: flex; align-items: center; gap: 11px; }
     .brand .mark { width: 27px; height: 27px; display: block; flex-shrink: 0; }
     .brand h1 {
-      font-family: var(--serif); font-weight: 400; font-size: 24px;
-      letter-spacing: -.01em; color: var(--ink);
+      font-family: var(--sans); font-weight: 600; font-size: 21px;
+      letter-spacing: -.02em; color: var(--ink);
+    }
+    .brand .build {
+      font-size: 9px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+      color: var(--faint); border: 1px solid var(--hair); padding: 3px 6px;
+      border-radius: 2px; margin-left: 2px; white-space: nowrap;
     }
     .head-right { display: flex; align-items: center; gap: 14px; }
     #updated-line { display: none; }
@@ -278,10 +283,10 @@
     .p-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 22px; }
     .p-step { margin-bottom: 7px; }
     .p-title {
-      font-family: var(--serif); font-weight: 400; font-size: 27px;
-      line-height: 1.15; color: var(--ink); letter-spacing: -.01em;
+      font-family: var(--sans); font-weight: 600; font-size: 24px;
+      line-height: 1.2; color: var(--ink); letter-spacing: -.02em;
     }
-    .p-title.sm { font-size: 22px; }
+    .p-title.sm { font-size: 20px; }
     .p-close {
       background: none; border: 1px solid var(--hair); width: 30px; height: 30px;
       border-radius: 2px; cursor: pointer; color: var(--muted); font-size: 14px;
@@ -324,6 +329,21 @@
       font-variant-numeric: tabular-nums;
     }
     .target-note b { color: var(--ink); font-weight: 600; }
+    .opt-add { margin-top: 8px; }
+    .opt-add .opt-entry { display: none; align-items: center; gap: 10px; width: 100%; }
+    .opt-add.editing .opt-entry { display: flex; }
+    .opt-add.editing > [data-addopt] { display: none; }
+    .opt-entry input {
+      flex: 1; border: none; border-bottom: 1.5px solid var(--hair-2);
+      background: transparent; padding: 6px 0; font-size: 13.5px; outline: none;
+    }
+    .opt-entry input:focus { border-bottom-color: var(--ink); }
+    .opt-save {
+      background: var(--ink); color: #fff; border: none; cursor: pointer;
+      padding: 7px 12px; font-size: 9.5px; font-weight: 600; letter-spacing: .1em;
+      text-transform: uppercase; border-radius: 2px;
+    }
+    .opt-save:active { transform: translateY(1px); }
 
     .check-row {
       display: flex; align-items: center; gap: 12px; margin: 4px 0 22px;
@@ -391,6 +411,7 @@
       <circle cx="5.6" cy="22.4" r="2.3" fill="#0A0A0A"/>
     </svg>
     <h1>Our Pursuit</h1>
+    <span class="build">v7</span>
   </div>
   <div class="head-right">
     <div id="updated-line" class="micro">Syncing…</div>
@@ -524,7 +545,7 @@
           <span class="track"></span>
         </label>
         <div class="ci">
-          <div class="ct">Enable Notifications for this eventw</div>
+          <div class="ct">Send “New Opportunity” email now</div>
           <div class="cs">Same alert your sheet sends — with AI brief and calendar file</div>
         </div>
       </div>
@@ -667,6 +688,19 @@
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+  /* Minimal markdown renderer for AI text. Escapes HTML first, then adds only
+     our own tags: **bold**, *italic*, # headings, - bullets, line breaks. */
+  function md(s) {
+    var t = esc(s);
+    t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1 ($2)');    // [text](url) → text (url)
+    t = t.replace(/^\s*[-*]\s+(.+)$/gm, '• $1');                // list bullets
+    t = t.replace(/^#{1,6}\s*(.+)$/gm, '<strong>$1</strong>');  // headings
+    t = t.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>');
+    t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/(^|[^*\n])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    t = t.replace(/\n/g, '<br>');
+    return t;
   }
   function toast(msg, isErr) {
     var t = document.getElementById('toast');
@@ -895,7 +929,7 @@
       + '<div class="r-cd ' + cd.cls + '">' + cd.txt + '</div></div>'
       + '<div class="pills">' + pills + '</div>'
       + '<div class="r-meta">' + meta.join('  ·  ') + '</div>'
-      + (o.shortTldr ? '<div class="r-tldr">' + esc(o.shortTldr) + '</div>' : '')
+      + (o.shortTldr ? '<div class="r-tldr">' + md(o.shortTldr) + '</div>' : '')
       + '<div class="r-actions">' + left + '<span class="sp"></span>' + right + '</div>'
       + '</div>';
   }
@@ -984,7 +1018,7 @@
       +   (o.link ? '<div class="kv-r"><span class="k micro">Link</span><span class="v"><a href="' + esc(o.link) + '" target="_blank" rel="noopener">Open source ↗</a></span></div>' : '')
       + '</div>'
       + '<div class="sec micro" style="margin-left:0"><span>AI brief</span><i></i></div>'
-      + '<div class="brief">' + esc(o.fullSummary || 'No AI summary yet — generated on the first notification.') + '</div>';
+      + '<div class="brief">' + md(o.fullSummary || 'No AI summary yet — generated on the first notification.') + '</div>';
 
     document.getElementById('details-body').innerHTML = html;
     openModal('modal-details');
@@ -1033,6 +1067,12 @@
       .withSuccessHandler(function (schema) {
         if (rec.key !== key) return; // stale response — a newer load owns the form
         renderRecFields(schema);
+        if (Number(schema.build) !== 6) {
+          document.getElementById('rec-fields').insertAdjacentHTML('afterbegin',
+            '<div class="form-hint" style="color:var(--ink);border-left:2px solid var(--ink);padding-left:10px;margin-bottom:14px;">'
+            + '⚠ The server copy of <b>WebApp.gs</b> is an older version — dropdowns can’t load. '
+            + 'Re-paste the latest WebApp.gs, then Deploy → Manage deployments → ✎ → New version.</div>');
+        }
       })
       .withFailureHandler(function (err) {
         if (rec.key !== key) return;
@@ -1046,8 +1086,13 @@
     return /^(s\/?n|#|no\.?|serial|sn)$/.test(lower);
   }
   function renderRecFields(schema) {
-    var dateVal = recDate();
     var idCol = Number(schema.idCol);
+    var events = schema.events || [];
+    var cols = schema.columns;
+    if (!cols && schema.headers) { // tolerate an older server build
+      cols = schema.headers.map(function (h) { return { name: h, choices: null }; });
+    }
+    cols = cols || [];
     var html = '';
 
     /* Event_Id — server-owned, shown read-only */
@@ -1056,34 +1101,60 @@
       + esc(rec.eventId) + ' <span style="color:var(--faint);font-size:11px">· auto</span>'
       + '</span></div></div><div style="height:16px"></div>';
 
-    schema.headers.forEach(function (raw, idx) {
-      if (!raw) return;
-      if (idx + 1 === idCol) return; // shown above
-      var lower = raw.toLowerCase();
+    cols.forEach(function (col, idx) {
+      if (!col || !col.name) return;
+      var colNum = col.col || idx + 1;
+      if (colNum === idCol) return; // shown above
+      var name = col.name;
+      var lower = name.toLowerCase();
+      var isTask = /task/i.test(lower) && events.length > 0;
 
-      /* smart defaults */
-      var val = '';
-      if (lower.indexOf('name') !== -1) val = rec.name;
-      else if (lower.indexOf('date') !== -1) val = dateVal;
-      else if (lower.indexOf('status') !== -1) val = 'Applied';
+      // Strict 1-1 with the sheet: every field starts empty.
+      // Only Task is special — an event picker pre-selected to this event.
+      var def = isTask ? rec.name : '';
 
       var isDate = lower.indexOf('date') !== -1;
       var isLong =
         lower.indexOf('note') !== -1 || lower.indexOf('remark') !== -1 ||
         lower.indexOf('comment') !== -1 || lower.indexOf('essay') !== -1 ||
         lower.indexOf('description') !== -1 || lower.indexOf('detail') !== -1;
-      var serialHint = isSerialHeader(lower)
-        ? ' <span style="color:var(--faint)">— auto</span>' : '';
+      var isSerial = isSerialHeader(lower);
 
-      html += '<div class="field"><label class="micro">' + esc(raw) + serialHint + '</label>';
-      if (isLong) {
-        html += '<textarea data-header="' + esc(lower) + '" placeholder="—">' + esc(val) + '</textarea>';
+      /* build option list: Task -> events, else sheet's data-validation choices */
+      var opts = null;
+      if (isTask) {
+        opts = events.map(function (e) {
+          return { v: e.name, l: e.name + (e.id ? '  ·  ' + e.id : '') };
+        });
+      } else if (col.choices && col.choices.length) {
+        opts = col.choices.map(function (c) { return { v: c, l: c }; });
+      }
+
+      html += '<div class="field"><label class="micro">' + esc(name) + '</label>';
+      if (opts) {
+        html += '<select data-header="' + esc(lower) + '">';
+        html += '<option value=""' + (def ? '' : ' selected') + '>Select…</option>';
+        opts.forEach(function (o) {
+          var sel = o.v === def ? ' selected' : '';
+          html += '<option value="' + esc(o.v) + '"' + sel + '>' + esc(o.l) + '</option>';
+        });
+        html += '</select>';
+        if (col.managed) {
+          html += '<div class="opt-add" data-header="' + esc(lower) + '">'
+            + '<button type="button" class="link-btn" data-addopt>＋ New option</button>'
+            + '<span class="opt-entry">'
+            + '<input type="text" placeholder="Type a new option…">'
+            + '<button type="button" class="opt-save" data-addopt-save>Add</button>'
+            + '</span></div>';
+        }
+      } else if (isLong) {
+        html += '<textarea data-header="' + esc(lower) + '" placeholder="—">' + esc(def) + '</textarea>';
       } else if (isDate) {
-        html += '<input type="date" data-header="' + esc(lower) + '" value="' + esc(val) + '">';
-      } else if (isSerialHeader(lower)) {
-        html += '<input type="number" data-header="' + esc(lower) + '" value="" placeholder="auto" min="0">';
+        html += '<input type="date" data-header="' + esc(lower) + '" value="' + esc(def) + '">';
+      } else if (isSerial) {
+        html += '<input type="number" data-header="' + esc(lower) + '" value="" placeholder="—" min="0">';
       } else {
-        html += '<input type="text" data-header="' + esc(lower) + '" value="' + esc(val) + '" placeholder="—">';
+        html += '<input type="text" data-header="' + esc(lower) + '" value="' + esc(def) + '" placeholder="—">';
       }
       html += '</div>';
     });
@@ -1160,6 +1231,50 @@
         }))
         .withFailureHandler(failH())
         .webApp_unmarkApplied(id, p);
+      return;
+    }
+  });
+
+  /* add-option controls inside the record form (Achieved Stage etc.) */
+  document.addEventListener('click', function (e) {
+    var addBtn = e.target.closest('[data-addopt]');
+    if (addBtn) {
+      var wrap = addBtn.closest('.opt-add');
+      wrap.classList.add('editing');
+      var inp = wrap.querySelector('input');
+      if (inp) inp.focus();
+      return;
+    }
+    var saveBtn = e.target.closest('[data-addopt-save]');
+    if (saveBtn) {
+      var wrap2 = saveBtn.closest('.opt-add');
+      var headerKey = wrap2.getAttribute('data-header');
+      var input = wrap2.querySelector('input');
+      var val = (input.value || '').trim();
+      if (!val) return;
+      busy(true);
+      google.script.run
+        .withSuccessHandler(okH(function () {
+          var sel = document.querySelector('#rec-fields select[data-header="' + headerKey + '"]');
+          if (sel) {
+            var found = false;
+            for (var i = 0; i < sel.options.length; i++) {
+              if (sel.options[i].value === val) { found = true; break; }
+            }
+            if (!found) {
+              var o = document.createElement('option');
+              o.value = val;
+              o.textContent = val;
+              sel.appendChild(o);
+            }
+            sel.value = val;
+          }
+          input.value = '';
+          wrap2.classList.remove('editing');
+          toast('Option added ✓');
+        }))
+        .withFailureHandler(failH())
+        .webApp_addAchievedOption(val);
       return;
     }
   });
@@ -1252,5 +1367,5 @@
   loadChoices();
   refresh();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6519b353859fba1',t:'MTc5NjQ1ODU2MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6519b353859fba1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a65257154e8319b6',t:'MTc5NjQ2NjI1Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a65257154e8319b6',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>

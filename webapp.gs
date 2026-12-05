@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * OUR PURSUIT — WEB APP BACKEND (v3 — schema-driven application records)
+ * Our Pursuit — WEB APP BACKEND (v3 — schema-driven application records)
  * ----------------------------------------------------------------------------
  * Add as a NEW script file ("WebApp") in the SAME Apps Script project as your
  * existing Code.gs. The UI lives in an HTML file named exactly: Index
@@ -11,7 +11,10 @@
  * v3 changes:
  *   - Record-application form reads EVERY column of the target year sheet
  *     and populates them all (Event_Id auto, smart defaults, S/N auto-number).
- *   - App renamed to "Pursuit".
+ *   - Every field that is a dropdown in the sheet (Month, Category, …) renders
+ *     as a dropdown in the app too (choices read from data validation); "Task"
+ *     is an event picker that writes the selected event's name to the sheet.
+ *   - App renamed to "Our Pursuit".
  *
  * v2 changes:
  *   - "Record application" writes to <YEAR>_<Person> (e.g. 2026_Id), where
@@ -30,7 +33,7 @@
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('Pursuit')
+    .setTitle('Our Pursuit')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -334,10 +337,145 @@ function webApp_setNotify(rowNum, checked) {
   }
 }
 
+/* ---- Dropdown choices ----
+ * Table columns ("Edit column type" dropdowns) expose NO cell-level data
+ * validation, so the classic read finds nothing on them. Sources, in order:
+ *   1. Table definitions via the Sheets API (enable: Settings → Services →
+ *      Sheets API) — reads the column type + ONE_OF_LIST options directly.
+ *   2. Classic cell data validation (plain, non-table sheets).
+ *   3. Copy-probe: a COPY of a table cell does carry its dropdown — copy a
+ *      few cells of the column to a scratch sheet and read the copy.
+ */
+
+function wh_dvChoices_(dv) {
+  if (!dv) return null;
+  try {
+    const c = dv.getChoices();
+    if (c && c.length) return c.map((s) => String(s).trim()).filter(Boolean);
+  } catch (err) { /* not a list-type validation */ }
+  try {
+    const type = String(dv.getCriteriaType() || '');
+    if (type.indexOf('RANGE') !== -1) {
+      const ranges = dv.getCriteriaValues() || [];
+      const out = [];
+      ranges.forEach((rg) => {
+        if (rg && typeof rg.getValues === 'function') {
+          rg.getValues().forEach((rowVals) => {
+            rowVals.forEach((v) => {
+              const s = String(v || '').trim();
+              if (s && out.indexOf(s) === -1) out.push(s);
+            });
+          });
+        }
+      });
+      if (out.length) return out;
+    }
+  } catch (err2) { /* ignore */ }
+  return null;
+}
+
+/** Classic data-validation scan down a column (fixed depth). */
+function wh_columnChoices_(sheet, col, scanTo) {
+  for (let r = 1; r <= scanTo; r++) {
+    const got = wh_dvChoices_(sheet.getRange(r, col).getDataValidation());
+    if (got) return got;
+  }
+  return null;
+}
+
+/** Table dropdown options keyed by 1-based column number (Sheets API). */
+function wh_tableDropdownMap_(sheet) {
+  const map = {};
+  if (typeof Sheets === 'undefined') return map; // advanced service not enabled
+  try {
+    const res = Sheets.Spreadsheets.get(sheet.getParent().getId(), {
+      fields: 'sheets(properties(sheetId),tables)',
+    });
+    (res.sheets || []).forEach((sh) => {
+      if (!sh.tables || !sh.properties) return;
+      if (sh.properties.sheetId !== sheet.getSheetId()) return;
+      sh.tables.forEach((t) => {
+        const startCol = (t.range && t.range.startColumnIndex) || 0;
+        (t.columnProperties || []).forEach((cp) => {
+          if (String(cp.columnType) !== 'DROPDOWN') return;
+          const cond = cp.dataValidationRule && cp.dataValidationRule.condition;
+          if (!cond || String(cond.type) !== 'ONE_OF_LIST') return;
+          const vals = (cond.values || [])
+            .map((v) => String((v && v.userEnteredValue) || '').trim())
+            .filter(Boolean);
+          if (vals.length) map[startCol + (cp.columnIndex || 0) + 1] = vals;
+        });
+      });
+    });
+  } catch (e) { /* service off or API error → fall through */ }
+  return map;
+}
+
+/** Lazily-created hidden scratch sheet for copy-probes. */
+function wh_probeSheet_(ss) {
+  const NAME = '__pursuit_probe__';
+  const existing = ss.getSheetByName(NAME);
+  if (existing) {
+    try { ss.deleteSheet(existing); } catch (e) { /* ignore */ }
+  }
+  const probe = ss.insertSheet(NAME);
+  try { probe.hideSheet(); } catch (e) { /* ignore */ }
+  return probe;
+}
+
+/**
+ * Copy-probe: table cells report no validation, but a copy of one does.
+ * Copy a few cells of the column to the scratch sheet, read the dropdown
+ * off the copy, clear it, move on. Returns null if none carry a list.
+ */
+function wh_probeChoices_(probe, sheet, col) {
+  const lastRow = sheet.getLastRow();
+  const end = Math.max(Math.min(lastRow, 12), 3);
+  for (let r = 3; r <= end; r++) {
+    try {
+      const dst = probe.getRange(1, 1);
+      sheet.getRange(r, col).copyTo(dst);
+      const got = wh_dvChoices_(dst.getDataValidation());
+      dst.setDataValidation(null);
+      dst.clearContent();
+      if (got) return got;
+    } catch (e) { /* try next row */ }
+  }
+  return null;
+}
+
+/* --- Achieved Stage: options managed on the app side (Script Properties) --- */
+
+function wh_achievedExtras_() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('PURSUIT_ACHIEVED_OPTIONS');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.map((s) => String(s).trim()).filter(Boolean) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function webApp_addAchievedOption(value) {
+  value = String(value || '').trim();
+  if (!value) throw new Error('Type an option first.');
+  const extras = wh_achievedExtras_();
+  if (extras.indexOf(value) === -1) {
+    extras.push(value);
+    PropertiesService.getScriptProperties().setProperty(
+      'PURSUIT_ACHIEVED_OPTIONS',
+      JSON.stringify(extras)
+    );
+  }
+  return { ok: true, options: extras };
+}
+
 /* ---------------------------------------------------------------------------
- * TRACKER SCHEMA — returns every column of a year sheet so the record form
- * can render an input for EACH field. Does NOT create missing sheets;
- * creation happens only on save.
+ * TRACKER SCHEMA — returns every column of a year sheet WITH its dropdown
+ * choices (read from the sheet's data validation), plus the event list that
+ * powers the "Task" picker. The record form therefore mirrors the sheet
+ * exactly — if a column is a dropdown there, it's a dropdown in the app.
+ * Does NOT create missing sheets; creation happens only on save.
  * ------------------------------------------------------------------------- */
 
 function webApp_getTrackerSchema(person, year) {
@@ -349,42 +487,104 @@ function webApp_getTrackerSchema(person, year) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
   const conventional = ['Name', 'Event_Id', 'Date Applied', 'Status', 'Notes'];
 
-  let headers = null;
+  let names = null;
   let idCol = 0;
 
   if (sheet && sheet.getLastRow() >= 2) {
     const width = Math.max(sheet.getLastColumn(), 1);
-    headers = sheet
+    names = sheet
       .getRange(2, 1, 1, width)
       .getValues()[0]
       .map((h) => String(h || '').trim());
-    if (headers.every((h) => !h)) headers = null;
+    if (names.every((h) => !h)) names = null;
   }
 
-  if (headers) {
+  if (names) {
     idCol =
-      headers.findIndex(
+      names.findIndex(
         (h) => h.toLowerCase().indexOf('event') !== -1 && h.toLowerCase().indexOf('id') !== -1
       ) + 1;
     if (idCol < 1) idCol = 2;
   } else {
-    headers = conventional.slice();
+    names = conventional.slice();
     idCol = 2;
   }
 
-  return { sheet: sheetName, exists: !!sheet, headers: headers, idCol: idCol };
+  // Per-column dropdown choices: table definitions → classic validation →
+  // copy-probe (see wh_dvChoices_ block above for why all three exist).
+  const scanTo = 100;
+  const tableMap = sheet ? wh_tableDropdownMap_(sheet) : {};
+  const columns = [];
+  let probe = null;
+  try {
+    names.forEach((name, i) => {
+      if (!name) return;
+      const colNum = i + 1;
+      let choices = null;
+      if (sheet) {
+        choices = tableMap[colNum] || wh_columnChoices_(sheet, colNum, scanTo);
+        if (!choices) {
+          if (!probe) probe = wh_probeSheet_(sheet.getParent());
+          choices = wh_probeChoices_(probe, sheet, colNum);
+        }
+      }
+      const managed = /achieved|stage/i.test(name);
+
+      // Achieved Stage = app-managed dropdown:
+      // sheet choices ∪ existing column values ∪ options added from the app
+      if (managed && sheet) {
+        const merged = [];
+        const push = (v) => {
+          const s = String(v || '').trim();
+          if (s && merged.indexOf(s) === -1) merged.push(s);
+        };
+        (choices || []).forEach(push);
+        const lr = sheet.getLastRow();
+        if (lr >= 3) {
+          sheet.getRange(3, colNum, lr - 2, 1).getValues().forEach((row) => push(row[0]));
+        }
+        wh_achievedExtras_().forEach(push);
+        choices = merged.length ? merged : null;
+      }
+
+      columns.push({ name: name, choices: choices, col: colNum, managed: managed });
+    });
+  } finally {
+    if (probe) {
+      try { probe.getParent().deleteSheet(probe); } catch (e) { /* ignore */ }
+    }
+  }
+
+  // Event names for the "Task" dropdown (from the Eligible List)
+  const eligible = wh_getSheet_(CONFIG.SHEETS.ELIGIBLE);
+  const elLast = eligible.getLastRow();
+  const events = [];
+  if (elLast >= 2) {
+    eligible.getRange(2, 1, elLast - 1, 2).getValues().forEach((r) => {
+      const nm = String(r[COL.NAME] || '').trim();
+      const id = String(r[COL.EVENT_ID] || '').trim();
+      if (nm) events.push({ name: nm, id: id });
+    });
+  }
+
+  return {
+    sheet: sheetName,
+    exists: !!sheet,
+    columns: columns,
+    idCol: idCol,
+    events: events,
+    build: 6,
+  };
 }
 
 /* ---------------------------------------------------------------------------
  * RECORD APPLICATION — writes <YEAR>_<Person>, YEAR = year of the date
- * applied (default today). Populates EVERY column of the target sheet:
- *   - Event_Id  -> always written by the server
- *   - form values (keyed by lowercased header) for everything else
- *   - sensible defaults when a field is left blank:
- *       name-ish columns -> opportunity name
- *       date-ish columns -> the date applied
- *       status columns   -> "Applied"
- *       S/N / # columns  -> auto row number (1, 2, 3 …)
+ * applied (the routing date at the top of the form).
+ *
+ * STRICT 1-1 WITH THE SHEET: every column is written EXACTLY as shown in
+ * the form. Blank stays blank — no hidden name/date/status/S-N defaults.
+ * The only server-written value is Event_Id (the record key). Task carries
+ * the selected event's name (event picker in the form).
  * Creates the year sheet (Row-2 headers) if it doesn't exist yet.
  * ------------------------------------------------------------------------- */
 
@@ -423,8 +623,6 @@ function webApp_recordApplication(eventId, person, appliedOn, name, fields) {
     });
 
     const nextRow = target.getLastRow() + 1;
-    const serial = nextRow - 2; // data starts at row 3 → first record = 1
-    const isSerialCol = (key) => /^(s\/?n|#|no\.?|serial|sn)$/.test(key);
 
     cols.headers.forEach((h, i) => {
       const col = i + 1;
@@ -436,23 +634,23 @@ function webApp_recordApplication(eventId, person, appliedOn, name, fields) {
         return;
       }
 
+      // Strict 1-1 with the sheet: write exactly what the form shows.
+      // Blank stays blank — no hidden name/date/status/S-N defaults.
       let v = fields[key];
       const blank = v === undefined || v === null || String(v).trim() === '';
+      if (blank) return;
 
-      if (blank) {
-        if (key.indexOf('name') !== -1) v = nameStr;
-        else if (key.indexOf('date') !== -1) v = dateObj;
-        else if (key.indexOf('status') !== -1) v = 'Applied';
-        else if (isSerialCol(key)) v = serial;
-        else v = '';
-      } else if (key.indexOf('date') !== -1) {
-        v = wh_parseDate_(v) || dateObj;
+      if (key.indexOf('date') !== -1) {
+        v = wh_parseDate_(v);
+        if (!v) return; // unparsable date -> leave the cell blank
       } else {
         v = String(v).trim();
-        if (isSerialCol(key) && !isNaN(Number(v))) v = Number(v);
+        if (/^(s\/?n|#|no\.?|serial|sn)$/.test(key) && v !== '' && !isNaN(Number(v))) {
+          v = Number(v);
+        }
       }
 
-      if (v !== '' && v !== undefined && v !== null) {
+      if (v !== '' && v !== null && v !== undefined) {
         target.getRange(nextRow, col).setValue(v);
       }
     });
