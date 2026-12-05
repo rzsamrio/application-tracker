@@ -16,7 +16,7 @@ const CONFIG = {
     },
     EMAILS: {
       Id: 'esidorenyin@gmail.com',
-      Angel: 'REPLACE_WITH_ANGEL_EMAIL@gmail.com', // <-- Update this
+      Angel: 'akinmusireadesewa@gmail.com',
     },
     REMINDER_DAYS: [7, 3, 1],
     GEMINI_MODEL: 'gemini-2.5-flash',
@@ -105,15 +105,20 @@ const CONFIG = {
     const numRows = e.range.getNumRows();
     const startCol = e.range.getColumn();
     const endCol = startCol + e.range.getNumColumns() - 1;
-    const notifyCol = COL.NOTIFY + 1; // 1-based Col H = 8
+    if (startRow + numRows - 1 < 2) return;
   
-    if (notifyCol < startCol || notifyCol > endCol || startRow + numRows - 1 < 2) return;
+    const nameCol = COL.NAME + 1;     // Col B = 2
+    const notifyCol = COL.NOTIFY + 1; // Col H = 8
+  
+    const touchesName = nameCol >= startCol && nameCol <= endCol;
+    const touchesNotify = notifyCol >= startCol && notifyCol <= endCol;
+    if (!touchesName && !touchesNotify) return;
   
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(15000)) {
       Logger.log('handleEdit skipped: could not acquire script lock within 15s.');
       SpreadsheetApp.getActiveSpreadsheet().toast(
-        'Another automation is currently running. Please re-check Notify? in a moment.',
+        'Another automation is currently running. Please retry in a moment.',
         'Busy',
         5
       );
@@ -121,20 +126,38 @@ const CONFIG = {
     }
   
     try {
-      const colOffset = notifyCol - startCol;
       const editedValues = e.range.getValues();
   
-      for (let i = 0; i < numRows; i++) {
-        const rowNum = startRow + i;
-        if (rowNum < 2) continue;
+      // 1. Auto-assign Event_Id when Name (Col B) is filled and Event_Id (Col A) is blank
+      if (touchesName) {
+        const nameOffset = nameCol - startCol;
+        for (let i = 0; i < numRows; i++) {
+          const rowNum = startRow + i;
+          if (rowNum < 2) continue;
+          const nameVal = String(editedValues[i][nameOffset] || '').trim();
+          if (!nameVal) continue;
   
-        if (!isChecked(editedValues[i][colOffset])) continue;
+          const idCell = sheet.getRange(rowNum, COL.EVENT_ID + 1);
+          if (!String(idCell.getValue() || '').trim()) {
+            idCell.setValue(generateNextEventId(sheet));
+          }
+        }
+      }
   
-        try {
-          Logger.log(`handleEdit processing row ${rowNum} (${i + 1}/${numRows})`);
-          processAddedRow(sheet, rowNum);
-        } catch (rowErr) {
-          Logger.log(`handleEdit error on row ${rowNum}: ${rowErr.stack || rowErr}`);
+      // 2. Process Notify? (Col H) checkmarks
+      if (touchesNotify) {
+        const notifyOffset = notifyCol - startCol;
+        for (let i = 0; i < numRows; i++) {
+          const rowNum = startRow + i;
+          if (rowNum < 2) continue;
+          if (!isChecked(editedValues[i][notifyOffset])) continue;
+  
+          try {
+            Logger.log(`handleEdit processing row ${rowNum} (${i + 1}/${numRows})`);
+            processAddedRow(sheet, rowNum);
+          } catch (rowErr) {
+            Logger.log(`handleEdit error on row ${rowNum}: ${rowErr.stack || rowErr}`);
+          }
         }
       }
     } finally {
@@ -144,7 +167,7 @@ const CONFIG = {
   
   function processAddedRow(sheet, rowNum) {
     const rowValues = sheet.getRange(rowNum, 1, 1, 9).getValues()[0];
-    const eventId = String(rowValues[COL.EVENT_ID] || '').trim();
+    let eventId = String(rowValues[COL.EVENT_ID] || '').trim();
     const name = String(rowValues[COL.NAME] || '').trim();
     const location = String(rowValues[COL.LOCATION] || '').trim();
     const type = String(rowValues[COL.TYPE] || '').trim();
@@ -152,6 +175,11 @@ const CONFIG = {
     const suitability = String(rowValues[COL.SUITABILITY] || '').trim();
     const link = String(rowValues[COL.LINK] || '').trim();
     const remindersSent = String(rowValues[COL.REMINDERS] || '').trim();
+  
+    if (!eventId && name) {
+    eventId = generateNextEventId(sheet);
+    sheet.getRange(rowNum, COL.EVENT_ID + 1).setValue(eventId);
+    }
   
     if (!eventId || !name || !(deadlineRaw instanceof Date) || isNaN(deadlineRaw.getTime())) {
       SpreadsheetApp.getActiveSpreadsheet().toast(
@@ -527,6 +555,33 @@ const CONFIG = {
    */
   function isChecked(val) {
     return val === true || String(val).trim().toUpperCase() === 'TRUE';
+  }
+  
+  /**
+   * Generates the next unique Event_Id (e.g., EVT-001) by checking
+   * existing IDs in both Eligible List and the AI tab so IDs are never reused.
+   */
+  function generateNextEventId(eligibleSheet) {
+    const ss = eligibleSheet.getSpreadsheet();
+    const aiSheet = ss.getSheetByName(CONFIG.SHEETS.AI);
+    let maxNum = 0;
+  
+    const scanColumnA = (sheet, startRow) => {
+      if (!sheet || sheet.getLastRow() < startRow) return;
+      const vals = sheet.getRange(startRow, 1, sheet.getLastRow() - startRow + 1, 1).getValues();
+      vals.forEach(([val]) => {
+        const match = String(val || '').trim().match(/^EVT-(\d+)$/i);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (num > maxNum) maxNum = num;
+        }
+      });
+    };
+  
+    scanColumnA(eligibleSheet, 2);
+    scanColumnA(aiSheet, 2);
+  
+    return `EVT-${String(maxNum + 1).padStart(3, '0')}`;
   }
   
   function getAppliedEventIds(sheet) {
