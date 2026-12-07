@@ -69,14 +69,14 @@ function setupTriggers() {
     .timeBased()
     .inTimezone(CONFIG.TIMEZONE)
     .everyDays(1)
-    .atHour(8)
+    .atHour(2)
     .create();
 
   ScriptApp.newTrigger('runWeeklyDigest')
     .timeBased()
     .inTimezone(CONFIG.TIMEZONE)
     .onWeekDay(ScriptApp.WeekDay.MONDAY)
-    .atHour(8)
+    .atHour(2)
     .create();
 
   SpreadsheetApp.getUi().alert(
